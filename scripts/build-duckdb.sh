@@ -114,7 +114,8 @@ if [ "$TARGET" = "workers" ]; then
     case "${WORKERS_PROFILE}" in
         build|release)
             WORKERS_WASM_DEBUG_DEFAULT=0
-            JSON_EXTENSION_ENABLED=0
+            # Sigiro lake runtime: keep json (Sigiro stores attributes as JSON text).
+            JSON_EXTENSION_ENABLED="${SIGIRO_LAKE_RUNTIME:-0}"
             WORKERS_RUN_WASM_OPT=1
             if [ "${EXTENSION_FLAVOR}" = "ducklake" ]; then
                 OUTPUT_SUFFIX="-workers-ducklake"
@@ -748,6 +749,8 @@ configure_duckdb() {
 
     if [ "${JSON_EXTENSION_ENABLED}" = "1" ]; then
         BUILD_EXTS="json"
+        # Sigiro lake runtime: icu for TIMESTAMPTZ arithmetic (now() - INTERVAL ...).
+        if [ "${SIGIRO_LAKE_RUNTIME:-0}" = "1" ]; then BUILD_EXTS="json;icu"; fi
     else
         SKIP_EXTS="${SKIP_EXTS};json"
         EXTENSION_CONFIG_OVERRIDE="$(prepare_duckdb_extension_config_override)"
@@ -783,6 +786,9 @@ build_duckdb() {
 
     if [ "${JSON_EXTENSION_ENABLED}" = "1" ]; then
         EXTENSION_TARGETS=("json_extension" "${EXTENSION_TARGETS[@]}")
+    fi
+    if [ "${SIGIRO_LAKE_RUNTIME:-0}" = "1" ]; then
+        EXTENSION_TARGETS=("icu_extension" "${EXTENSION_TARGETS[@]}")
     fi
 
     local ext=""
@@ -1315,6 +1321,14 @@ find_duckdb_libraries() {
         LIBS="${LIBS} ${BUILD_DIR}/extension/json/libjson_extension.a"
     fi
 
+    if [ "${SIGIRO_LAKE_RUNTIME:-0}" = "1" ]; then
+        if [ ! -f "${BUILD_DIR}/extension/icu/libicu_extension.a" ]; then
+            log_error "SIGIRO_LAKE_RUNTIME=1 but libicu_extension.a was not built"
+            exit 1
+        fi
+        LIBS="${LIBS} ${BUILD_DIR}/extension/icu/libicu_extension.a"
+    fi
+
     # Add our httpfs and http_wasm libraries
     if [ -f "${BUILD_DIR}/httpfs/libhttpfs_extension.a" ]; then
         LIBS="${LIBS} ${BUILD_DIR}/httpfs/libhttpfs_extension.a"
@@ -1676,6 +1690,7 @@ MAINEOF
         -I"${DUCKDB_SRC}/third_party/fmt/include" \
         -I"${DUCKDB_SRC}/extension/core_functions/include" \
         -I"${DUCKDB_SRC}/extension/json/include" \
+        -I"${DUCKDB_SRC}/extension/icu/include" \
         -I"${DUCKDB_SRC}/extension/parquet/include" \
         -DGENERATED_EXTENSION_HEADERS \
         -I"${DUCKDB_SRC}/third_party/utf8proc/include" \
