@@ -491,6 +491,8 @@ AVRO_SRC="${PROJECT_ROOT}/deps/duckdb-avro"
 QUACK_SRC="${PROJECT_ROOT}/deps/duckdb-quack"
 DUCKLAKE_SRC="${PROJECT_ROOT}/deps/ducklake"
 SPATIAL_SRC="${PROJECT_ROOT}/deps/duckdb-spatial"
+# DUCKLINGS_SKIP_VCPKG=1 builds without the vcpkg libraries, for a base build without network access.
+SKIP_VCPKG="${DUCKLINGS_SKIP_VCPKG:-0}"
 NANOARROW_SRC="${PROJECT_ROOT}/deps/nanoarrow"
 HTTP_WASM_SRC="${PROJECT_ROOT}/src/http"
 ARROW_IPC_SRC="${PROJECT_ROOT}/src/arrow"
@@ -759,7 +761,12 @@ check_duckdb_source() {
     fi
     log_info "HTTPFS source found at $HTTPFS_SRC"
 
-    if [ ! -f "${SPATIAL_SRC}/CMakeLists.txt" ]; then
+    if [ "${SKIP_VCPKG}" = "1" ] && [ "${EXTENSION_FLAVOR}" != "base" ]; then
+        log_error "DUCKLINGS_SKIP_VCPKG=1 supports only the base flavor; ${EXTENSION_FLAVOR} links vcpkg libraries"
+        exit 1
+    fi
+
+    if [ "${SKIP_VCPKG}" != "1" ] && [ ! -f "${SPATIAL_SRC}/CMakeLists.txt" ]; then
         log_error "Spatial source is missing; initialize deps/duckdb-spatial (all variants use its vcpkg ports)"
         exit 1
     fi
@@ -845,7 +852,9 @@ apply_patches() {
     apply_patch_series "$HTTPFS_SRC" "${PATCH_ROOT}/duckdb-httpfs" "duckdb-httpfs"
     # Every variant installs the shared manifest, including GEOS and PROJ.
     # Patch their overlay ports before even the first browser dependency build.
-    apply_patch_series "$SPATIAL_SRC" "${PATCH_ROOT}/duckdb-spatial" "duckdb-spatial"
+    if [ "${SKIP_VCPKG}" != "1" ]; then
+        apply_patch_series "$SPATIAL_SRC" "${PATCH_ROOT}/duckdb-spatial" "duckdb-spatial"
+    fi
     if [ "${EXTENSION_FLAVOR}" = "iceberg" ]; then
         apply_patch_series "$AVRO_SRC" "${PATCH_ROOT}/duckdb-avro" "duckdb-avro"
         apply_patch_series "$ICEBERG_SRC" "${PATCH_ROOT}/duckdb-iceberg" "duckdb-iceberg"
@@ -1099,7 +1108,12 @@ bundle_nanoarrow() {
         return
     fi
 
-    uv run "${NANOARROW_SRC}/ci/scripts/bundle.py" \
+    # bundle.py needs only the standard library; use python3 where uv isn't installed (Nix builds).
+    local -a PYTHON=(python3)
+    if command -v uv > /dev/null; then
+        PYTHON=(uv run)
+    fi
+    "${PYTHON[@]}" "${NANOARROW_SRC}/ci/scripts/bundle.py" \
         --source-output-dir="${BUILD_DIR}/nanoarrow" \
         --include-output-dir="${BUILD_DIR}/nanoarrow" \
         --with-ipc \
@@ -2101,7 +2115,9 @@ main() {
         check_duckdb_source
         apply_patches
         setup_build_dir
-        build_vcpkg_deps
+        if [ "${SKIP_VCPKG}" != "1" ]; then
+            build_vcpkg_deps
+        fi
         configure_duckdb
         build_duckdb
         build_httpfs
