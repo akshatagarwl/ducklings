@@ -6,9 +6,10 @@ DIST_DIR := dist
 
 # Version pinning - npm packages use this version (without 'v' prefix)
 # For dev releases, set VERSION_SUFFIX (e.g., -dev.1, -alpha.0, -beta.1)
-DUCKDB_VERSION := v2.0.0
-# Extension commits pinned by DuckDB v2.0.0 itself (.github/config/extensions/*.cmake)
-DUCKDB_HTTPFS_VERSION := 77392a72077a85897db2519fae11e2c0da972b8a
+DUCKDB_VERSION := v2.0.1
+# Extension commits pinned by DuckDB itself (.github/config/extensions/*.cmake): httpfs by v2.0.1, the
+# others still by v2.0.0 (quack's client_only_wasm.patch does not apply to v2.0.1's quack yet).
+DUCKDB_HTTPFS_VERSION := f71cfdb4bff85b9e15b1f3b842d9aa395aff0167
 DUCKDB_ICEBERG_VERSION := 4c0c0874c48ec82a3e29910554891d04bcc0e988
 DUCKDB_AVRO_VERSION := 758fb6063cbb6da49b2e1c16c4044cfcafefc52f
 DUCKDB_QUACK_VERSION := f96420ed46aee9c42064bdb99ddfd1230d6c0086
