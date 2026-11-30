@@ -649,6 +649,23 @@ make typescript-workers-spatial # Build @ducklings/workers-spatial package
 make clean && make all
 ```
 
+#### Build switches
+
+`scripts/build-duckdb.sh` reads these environment variables. All are off by default.
+
+| Variable | Effect |
+|---|---|
+| `DUCKLINGS_SKIP_VCPKG=1` | Build the base flavor without vcpkg, for a build with no network access (such as a Nix sandbox) |
+| `DUCKLINGS_WORKERS_JSON=1` | Keep the json extension in a `build` or `release` Workers build |
+| `DUCKLINGS_EXTRA_EXTENSIONS` | Compile more out-of-tree extensions in and load them at startup: whitespace-separated `name=/absolute/source/dir`, optionally `@version` for the version the extension reports. Each must build against the pinned DuckDB |
+
+Without `uv`, the build uses `python3` to bundle nanoarrow.
+
+```bash
+DUCKLINGS_SKIP_VCPKG=1 DUCKLINGS_EXTRA_EXTENSIONS="myext=$PWD/../duckdb-myext@v1.0.0" \
+  ./scripts/build-duckdb.sh workers
+```
+
 ### Versioning
 
 All npm packages use the same version, derived from `DUCKDB_VERSION` in the Makefile:
