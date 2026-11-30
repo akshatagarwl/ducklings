@@ -494,6 +494,24 @@ DUCKLAKE_SRC="${PROJECT_ROOT}/deps/ducklake"
 SPATIAL_SRC="${PROJECT_ROOT}/deps/duckdb-spatial"
 # DUCKLINGS_SKIP_VCPKG=1 builds without the vcpkg libraries, for a base build without network access.
 SKIP_VCPKG="${DUCKLINGS_SKIP_VCPKG:-0}"
+# DUCKLINGS_EXTRA_EXTENSIONS compiles more out-of-tree extensions into the module and loads them
+# at startup: whitespace-separated `name=/absolute/source/dir`, or `name=/absolute/source/dir@version`
+# to set the version the extension reports. Each must build against the pinned DuckDB.
+EXTRA_EXTENSION_NAMES=()
+EXTRA_EXTENSION_SRCS=()
+EXTRA_EXTENSION_VERSIONS=()
+for extra_extension in ${DUCKLINGS_EXTRA_EXTENSIONS:-}; do
+    extra_extension_name="${extra_extension%%=*}"
+    extra_extension_src="${extra_extension#*=}"
+    extra_extension_version=""
+    if [ "${extra_extension_src}" != "${extra_extension_src%@*}" ]; then
+        extra_extension_version="${extra_extension_src##*@}"
+        extra_extension_src="${extra_extension_src%@*}"
+    fi
+    EXTRA_EXTENSION_NAMES+=("${extra_extension_name}")
+    EXTRA_EXTENSION_SRCS+=("${extra_extension_src}")
+    EXTRA_EXTENSION_VERSIONS+=("${extra_extension_version}")
+done
 NANOARROW_SRC="${PROJECT_ROOT}/deps/nanoarrow"
 HTTP_WASM_SRC="${PROJECT_ROOT}/src/http"
 ARROW_IPC_SRC="${PROJECT_ROOT}/src/arrow"
@@ -767,6 +785,14 @@ check_duckdb_source() {
         exit 1
     fi
 
+    local i=""
+    for i in "${!EXTRA_EXTENSION_NAMES[@]}"; do
+        if ! [[ "${EXTRA_EXTENSION_NAMES[$i]}" =~ ^[a-z_][a-z0-9_]*$ ]] || [ ! -f "${EXTRA_EXTENSION_SRCS[$i]}/extension_config.cmake" ]; then
+            log_error "DUCKLINGS_EXTRA_EXTENSIONS: ${EXTRA_EXTENSION_NAMES[$i]}=${EXTRA_EXTENSION_SRCS[$i]} is not an extension name and source directory"
+            exit 1
+        fi
+    done
+
     if [ "${SKIP_VCPKG}" != "1" ] && [ ! -f "${SPATIAL_SRC}/CMakeLists.txt" ]; then
         log_error "Spatial source is missing; initialize deps/duckdb-spatial (all variants use its vcpkg ports)"
         exit 1
@@ -892,6 +918,14 @@ prepare_duckdb_extension_config_override() {
     if [ "${EXTENSION_FLAVOR}" = "spatial" ]; then
         echo "duckdb_extension_load(spatial SOURCE_DIR \"${SPATIAL_SRC}\" INCLUDE_DIR \"${SPATIAL_SRC}/src/spatial\")" >> "${override_file}"
     fi
+    local i=""
+    for i in "${!EXTRA_EXTENSION_NAMES[@]}"; do
+        local version_arg=""
+        if [ -n "${EXTRA_EXTENSION_VERSIONS[$i]}" ]; then
+            version_arg=" EXTENSION_VERSION ${EXTRA_EXTENSION_VERSIONS[$i]}"
+        fi
+        echo "duckdb_extension_load(${EXTRA_EXTENSION_NAMES[$i]} SOURCE_DIR \"${EXTRA_EXTENSION_SRCS[$i]}\"${version_arg})" >> "${override_file}"
+    done
 
     echo "${override_file}"
 }
@@ -993,6 +1027,10 @@ build_duckdb() {
     if [ "${EXTENSION_FLAVOR}" = "spatial" ]; then
         EXTENSION_TARGETS+=("spatial_extension")
     fi
+    local extra=""
+    for extra in "${EXTRA_EXTENSION_NAMES[@]}"; do
+        EXTENSION_TARGETS+=("${extra}_extension")
+    done
     local ext=""
     for ext in "${EXTENSION_TARGETS[@]}"; do
         if grep -q "^${ext}:" Makefile 2>/dev/null; then
@@ -1490,6 +1528,7 @@ prepare_static_extension_loader() {
     if [ "${EXTENSION_FLAVOR}" = "spatial" ]; then
         extensions+=("spatial")
     fi
+    extensions+=("${EXTRA_EXTENSION_NAMES[@]}")
 
     mkdir -p "$(dirname "${loader}")"
     python3 "${DUCKDB_SRC}/scripts/generate_static_extension_loader.py" -o "${loader}" "${extensions[@]}" >&2
@@ -1545,6 +1584,16 @@ find_duckdb_libraries() {
     if [ "${JSON_EXTENSION_ENABLED}" = "1" ] && [ -f "${BUILD_DIR}/extension/json/libjson_extension.a" ]; then
         LIBS="${LIBS} ${BUILD_DIR}/extension/json/libjson_extension.a"
     fi
+
+    local extra="" extra_lib=""
+    for extra in "${EXTRA_EXTENSION_NAMES[@]}"; do
+        extra_lib="$(find "${BUILD_DIR}/extension/${extra}" -name "lib${extra}_extension.a" -type f | head -n 1)"
+        if [ -z "${extra_lib}" ]; then
+            log_error "lib${extra}_extension.a was not built"
+            exit 1
+        fi
+        LIBS="${LIBS} ${extra_lib}"
+    done
 
     # Add our httpfs and http_wasm libraries
     if [ -f "${BUILD_DIR}/httpfs/libhttpfs_extension.a" ]; then
