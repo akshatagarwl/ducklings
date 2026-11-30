@@ -155,7 +155,8 @@ if [ "$TARGET" = "workers" ]; then
     case "${WORKERS_PROFILE}" in
         build|release)
             WORKERS_WASM_DEBUG_DEFAULT=0
-            JSON_EXTENSION_ENABLED=0
+            # DUCKLINGS_WORKERS_JSON=1 keeps the json extension in a release build.
+            JSON_EXTENSION_ENABLED="${DUCKLINGS_WORKERS_JSON:-0}"
             WORKERS_RUN_WASM_OPT=1
             ;;
         local-debug)
