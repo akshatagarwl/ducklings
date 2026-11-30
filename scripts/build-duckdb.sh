@@ -157,11 +157,14 @@ if [ "$TARGET" = "workers" ]; then
             WORKERS_WASM_DEBUG_DEFAULT=0
             # DUCKLINGS_WORKERS_JSON=1 keeps the json extension in a release build.
             JSON_EXTENSION_ENABLED="${DUCKLINGS_WORKERS_JSON:-0}"
+            # DUCKLINGS_WORKERS_ICU=1 keeps the icu extension (time zones, TIMESTAMPTZ arithmetic).
+            ICU_EXTENSION_ENABLED="${DUCKLINGS_WORKERS_ICU:-0}"
             WORKERS_RUN_WASM_OPT=1
             ;;
         local-debug)
             WORKERS_WASM_DEBUG_DEFAULT=1
             JSON_EXTENSION_ENABLED=1
+            ICU_EXTENSION_ENABLED="${DUCKLINGS_WORKERS_ICU:-0}"
             WORKERS_RUN_WASM_OPT=0
             ;;
         *)
@@ -476,6 +479,7 @@ else
     ASYNCIFY_FLAGS=""
     WORKERS_MEMORY_FLAGS=""
     JSON_EXTENSION_ENABLED=0
+    ICU_EXTENSION_ENABLED=0
     WORKERS_RUN_WASM_OPT=0
 
     # Browser doesn't use Asyncify
@@ -911,7 +915,10 @@ prepare_duckdb_extension_config_override() {
     local override_file="${BUILD_DIR}/duckdb_extension_config.override.cmake"
 
     # DuckDB's base config also links icu and json; the bundled builds keep only parquet and core_functions.
-    echo 'duckdb_extension_load(icu DONT_BUILD)' > "${override_file}"
+    : > "${override_file}"
+    if [ "${ICU_EXTENSION_ENABLED}" != "1" ]; then
+        echo 'duckdb_extension_load(icu DONT_BUILD)' >> "${override_file}"
+    fi
     if [ "${JSON_EXTENSION_ENABLED}" != "1" ]; then
         echo 'duckdb_extension_load(json DONT_BUILD)' >> "${override_file}"
     fi
@@ -942,13 +949,18 @@ configure_duckdb() {
     # JSON is disabled for the bundled build, inject an override config so the
     # repo-local extension_config_local.cmake cannot pull json back in.
     local BUILD_EXTS=""
-    local SKIP_EXTS="jemalloc;icu"
+    local SKIP_EXTS="jemalloc"
     local EXTENSION_CONFIG_OVERRIDE=""
 
     if [ "${JSON_EXTENSION_ENABLED}" = "1" ]; then
         BUILD_EXTS="json"
     else
         SKIP_EXTS="${SKIP_EXTS};json"
+    fi
+    if [ "${ICU_EXTENSION_ENABLED}" = "1" ]; then
+        BUILD_EXTS="${BUILD_EXTS:+${BUILD_EXTS};}icu"
+    else
+        SKIP_EXTS="${SKIP_EXTS};icu"
     fi
     EXTENSION_CONFIG_OVERRIDE="$(prepare_duckdb_extension_config_override)"
 
@@ -1022,6 +1034,9 @@ build_duckdb() {
 
     if [ "${JSON_EXTENSION_ENABLED}" = "1" ]; then
         EXTENSION_TARGETS=("json_extension" "${EXTENSION_TARGETS[@]}")
+    fi
+    if [ "${ICU_EXTENSION_ENABLED}" = "1" ]; then
+        EXTENSION_TARGETS+=("icu_extension")
     fi
 
     if [ "${EXTENSION_FLAVOR}" = "spatial" ]; then
@@ -1525,6 +1540,9 @@ prepare_static_extension_loader() {
     if [ "${JSON_EXTENSION_ENABLED}" = "1" ]; then
         extensions+=("json")
     fi
+    if [ "${ICU_EXTENSION_ENABLED}" = "1" ]; then
+        extensions+=("icu")
+    fi
     if [ "${EXTENSION_FLAVOR}" = "spatial" ]; then
         extensions+=("spatial")
     fi
@@ -1583,6 +1601,14 @@ find_duckdb_libraries() {
     # Add json extension only when the generated static extension loader still references it.
     if [ "${JSON_EXTENSION_ENABLED}" = "1" ] && [ -f "${BUILD_DIR}/extension/json/libjson_extension.a" ]; then
         LIBS="${LIBS} ${BUILD_DIR}/extension/json/libjson_extension.a"
+    fi
+
+    if [ "${ICU_EXTENSION_ENABLED}" = "1" ]; then
+        if [ ! -f "${BUILD_DIR}/extension/icu/libicu_extension.a" ]; then
+            log_error "DUCKLINGS_WORKERS_ICU=1 but ${BUILD_DIR}/extension/icu/libicu_extension.a was not built"
+            exit 1
+        fi
+        LIBS="${LIBS} ${BUILD_DIR}/extension/icu/libicu_extension.a"
     fi
 
     local extra="" extra_lib=""
@@ -1950,6 +1976,7 @@ MAINEOF
     fi
     [ "$TARGET" = "workers" ] && log_info "  Workers profile: ${WORKERS_PROFILE}"
     [ "${JSON_EXTENSION_ENABLED}" = "0" ] && log_info "  JSON extension: disabled for the default bundled build"
+    [ "${ICU_EXTENSION_ENABLED}" = "1" ] && log_info "  ICU extension: enabled"
     [ "$TARGET" = "workers" ] && [ "${WORKERS_RUN_WASM_OPT}" = "1" ] && log_info "  wasm-opt: enabled for deploy-size workers build"
 
     # Include JS library for HTTP functions (needed for both builds)

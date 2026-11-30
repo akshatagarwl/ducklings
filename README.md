@@ -657,6 +657,7 @@ make clean && make all
 |---|---|
 | `DUCKLINGS_SKIP_VCPKG=1` | Build the base flavor without vcpkg, for a build with no network access (such as a Nix sandbox) |
 | `DUCKLINGS_WORKERS_JSON=1` | Keep the json extension in a `build` or `release` Workers build |
+| `DUCKLINGS_WORKERS_ICU=1` | Compile the icu extension into a Workers build, for time zones, `TIMESTAMPTZ` arithmetic, `date_trunc` and `time_bucket` on `TIMESTAMPTZ`. It enlarges the module |
 | `DUCKLINGS_EXTRA_EXTENSIONS` | Compile more out-of-tree extensions in and load them at startup: whitespace-separated `name=/absolute/source/dir`, optionally `@version` for the version the extension reports. Each must build against the pinned DuckDB |
 
 Without `uv`, the build uses `python3` to bundle nanoarrow.
